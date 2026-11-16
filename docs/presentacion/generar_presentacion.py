@@ -795,15 +795,15 @@ s = prs.slides.add_slide(blank)
 set_bg(s, BG)
 header(s, "Rendimiento", "Índices: menos buffers, no más código")
 
-table(s, 0.75, 1.55, 5.25, 2.35, [
+table(s, 0.75, 1.5, 4.75, 2.0, [
     ["Consulta", "Antes", "Después", "Mejora"],
     ["S3", "9,753 ms", "0,977 ms", "10,0×"],
     ["S8", "15,490 ms", "9,174 ms", "1,69×"],
     ["S9", "77 buf", "3 buf", "25,7×"],
-], [1.25, 1.25, 1.3, 1.1], 11.5)
-textbox(s, 0.78, 4.02, 5.2, 0.55, "Mediana de 3 corridas con EXPLAIN (ANALYZE, BUFFERS).", 10.5, MUTED, italic=True)
+], [1.05, 1.35, 1.3, 1.05], 10.5)
+textbox(s, 0.78, 3.56, 4.7, 0.24, "Mediana de 3 corridas con EXPLAIN (ANALYZE, BUFFERS).", 9.5, MUTED, italic=True)
 
-code_box(s, 6.25, 1.62, 6.35, 1.8, """
+code_box(s, 0.75, 4.2, 4.75, 1.5, """
 CREATE INDEX idx_comprobante_sala_fecha
   ON comprobante (id_sala_venta, fecha)
   INCLUDE (id_cliente);
@@ -811,16 +811,47 @@ CREATE INDEX idx_comprobante_sala_fecha
 CREATE INDEX idx_comprobante_fecha_sala_total
   ON comprobante (fecha, id_sala_venta)
   INCLUDE (total);
-""", 11.5, "008_indices.sql")
+""", 9, "008_indices.sql")
 
-callout = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.75), Inches(4.85), Inches(11.85), Inches(0.95))
+code_box(s, 5.95, 1.62, 6.65, 4.05, """
+-- S3 · clientes por tipo en una sala (última semana)
+SELECT c.tipo, COUNT(DISTINCT c.id) AS clientes
+FROM comprobante co
+JOIN cliente c ON c.id = co.id_cliente
+WHERE co.id_sala_venta = 4
+  AND co.fecha >= CURRENT_DATE - 7
+GROUP BY c.tipo;
+
+-- S8 · ventas por sala en el último trimestre
+SELECT s.id, s.calle, s.numero, SUM(co.total) AS monto
+FROM comprobante co
+JOIN sala_venta s ON s.id = co.id_sala_venta
+WHERE co.fecha >= CURRENT_DATE - INTERVAL '3 months'
+GROUP BY s.id, s.calle, s.numero
+ORDER BY monto DESC;
+
+-- S9 · stock total (cepas y maridajes: ver select.sql)
+SELECT v.codigo, v.nombre,
+       (SELECT COALESCE(SUM(cantidad), 0)
+          FROM stock_deposito
+         WHERE codigo_vino = v.codigo)
+     + (SELECT COALESCE(SUM(cantidad), 0)
+          FROM stock_sala
+         WHERE codigo_vino = v.codigo) AS stock_total
+FROM vino v
+WHERE v.codigo = 1;
+""", 8.6, "consultas/select.sql")
+
+textbox(s, 5.98, 5.75, 6.6, 0.3, "S9 abreviada al stock: es la subconsulta que usa idx_stock_sala_vino.", 9.5, MUTED, italic=True)
+
+callout = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.75), Inches(6.15), Inches(11.85), Inches(0.55))
 callout.fill.solid()
 callout.fill.fore_color.rgb = CREAM
 callout.line.fill.background()
-textbox(s, 1.0, 5.02, 11.3, 0.7, "No todos los índices ayudan: S1, S11 y S12 siguen con Seq Scan porque leen casi toda la tabla. El índice se justifica con el plan, no con la intuición.", 12.5, DARK, True, font=FONT_TITLE, line_spacing=1.08)
+textbox(s, 1.0, 6.27, 11.3, 0.32, "No todos los índices ayudan: S1, S11 y S12 siguen con Seq Scan; el índice se justifica con el plan.", 12, DARK, True, font=FONT_TITLE, line_spacing=1.0)
 
-footer(s, 12, "docs/informe_etapa4_indices.md · planes antes/después")
-notes(s, "El orden de columnas importa: primero la igualdad o el rango, después el resto. INCLUDE permite un Index Only Scan sin visitar el heap. No todos los índices ayudan: S1, S11 y S12 siguen con Seq Scan porque leen casi toda la tabla. Eso también se documentó.")
+footer(s, 12, "consultas/select.sql · 008_indices.sql · informe_etapa4_indices.md")
+notes(s, "Las tres consultas están en consultas/select.sql y se midieron con la misma data. S3 filtra por igualdad de sala y rango de fecha: por eso el índice va (id_sala_venta, fecha), e INCLUDE (id_cliente) lo resuelve sin visitar el heap. S8 filtra solo por rango de fecha: el índice va (fecha, id_sala_venta) INCLUDE (total). S9 filtra por codigo_vino sobre stock_sala y usa idx_stock_sala_vino: por eso baja de 77 a 3 buffers; la ficha completa, con cepas y maridajes, está en select.sql. No todos los índices ayudan: S1, S11 y S12 siguen con Seq Scan porque leen casi toda la tabla. Eso también se documentó.")
 
 # ---------------------------------------------------------------------------
 # 13. Demo

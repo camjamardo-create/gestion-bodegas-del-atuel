@@ -262,6 +262,35 @@ superusuario. `rol_reporte` solo lee vistas. Las claves se fijan por entorno en
 | S9 | 77 buffers | 3 buffers | 25,7× |
 
 ```sql
+-- S3 · clientes por tipo en una sala (última semana)
+SELECT c.tipo, COUNT(DISTINCT c.id) AS clientes
+FROM comprobante co
+JOIN cliente c ON c.id = co.id_cliente
+WHERE co.id_sala_venta = 4
+  AND co.fecha >= CURRENT_DATE - 7
+GROUP BY c.tipo;
+
+-- S8 · ventas por sala en el último trimestre
+SELECT s.id, s.calle, s.numero, SUM(co.total) AS monto
+FROM comprobante co
+JOIN sala_venta s ON s.id = co.id_sala_venta
+WHERE co.fecha >= CURRENT_DATE - INTERVAL '3 months'
+GROUP BY s.id, s.calle, s.numero
+ORDER BY monto DESC;
+
+-- S9 · stock total (cepas y maridajes: ver consultas/select.sql)
+SELECT v.codigo, v.nombre,
+       (SELECT COALESCE(SUM(cantidad), 0)
+          FROM stock_deposito
+         WHERE codigo_vino = v.codigo)
+     + (SELECT COALESCE(SUM(cantidad), 0)
+          FROM stock_sala
+         WHERE codigo_vino = v.codigo) AS stock_total
+FROM vino v
+WHERE v.codigo = 1;
+```
+
+```sql
 CREATE INDEX idx_comprobante_sala_fecha
   ON comprobante (id_sala_venta, fecha)
   INCLUDE (id_cliente);
@@ -272,9 +301,13 @@ CREATE INDEX idx_comprobante_fecha_sala_total
 ```
 
 **Notas:** El orden de columnas importa: primero la igualdad o el rango, después
-el resto. `INCLUDE` permite un `Index Only Scan` sin visitar el heap. No todos
-los índices ayudan: S1, S11 y S12 siguen con `Seq Scan` porque leen casi toda la
-tabla. Eso también se documentó.
+el resto. S3 filtra por igualdad de sala y rango de fecha, por eso va
+`(id_sala_venta, fecha)`; S8 filtra solo por rango de fecha, por eso va
+`(fecha, id_sala_venta)`. `INCLUDE` permite un `Index Only Scan` sin visitar el
+heap. S9 baja de 77 a 3 buffers porque la subconsulta de stock en salas usa
+`idx_stock_sala_vino`; la ficha completa (cepas y maridajes) está en
+`consultas/select.sql`. No todos los índices ayudan: S1, S11 y S12 siguen con
+`Seq Scan` porque leen casi toda la tabla. Eso también se documentó.
 
 ---
 
